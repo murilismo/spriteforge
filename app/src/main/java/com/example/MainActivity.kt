@@ -322,6 +322,8 @@ private fun SpriteForgeApp(
                                     }
                                 },
                                 onClearReference = studioViewModel::clearReferenceImage,
+                                onSelectReferenceMode = studioViewModel::selectReferenceMode,
+                                onSelectEngine = studioViewModel::selectEngine,
                                 onOpenSettings = { showApiSettings = true }
                             )
 

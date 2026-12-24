@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import com.example.data.media.ImageStorageHelper
 import com.example.data.model.AspectPreset
 import com.example.data.model.AssetType
+import com.example.data.model.GenerationEngine
 import com.example.data.model.ParallaxLayer
+import com.example.data.model.ReferenceMode
 import com.example.data.model.StylePreset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -28,7 +30,9 @@ interface AssetAiRepository {
         rawDescription: String,
         assetType: AssetType,
         stylePreset: StylePreset,
-        parallaxLayer: ParallaxLayer?
+        parallaxLayer: ParallaxLayer?,
+        hasReferenceImage: Boolean = false,
+        referenceMode: ReferenceMode = ReferenceMode.PRESERVE_IDENTITY
     ): Result<String>
 
     suspend fun generateAsset(
@@ -38,7 +42,9 @@ interface AssetAiRepository {
         aspectPreset: AspectPreset,
         solidBackdropForCutout: Boolean,
         parallaxLayer: ParallaxLayer?,
-        referenceBitmap: Bitmap? = null
+        referenceBitmap: Bitmap? = null,
+        referenceMode: ReferenceMode = ReferenceMode.PRESERVE_IDENTITY,
+        engine: GenerationEngine = GenerationEngine.FAST_KLEIN_4B
     ): Result<GeneratedAssetResult>
 
     suspend fun generateVariation(
@@ -47,7 +53,9 @@ interface AssetAiRepository {
         instruction: String,
         assetType: AssetType,
         stylePreset: StylePreset,
-        aspectPreset: AspectPreset
+        aspectPreset: AspectPreset,
+        referenceMode: ReferenceMode = ReferenceMode.PRESERVE_IDENTITY,
+        engine: GenerationEngine = GenerationEngine.FAST_KLEIN_4B
     ): Result<GeneratedAssetResult>
 }
 
@@ -84,7 +92,9 @@ class CloudflareAssetAiRepository(
         rawDescription: String,
         assetType: AssetType,
         stylePreset: StylePreset,
-        parallaxLayer: ParallaxLayer?
+        parallaxLayer: ParallaxLayer?,
+        hasReferenceImage: Boolean,
+        referenceMode: ReferenceMode
     ): Result<String> {
         return try {
             val optimized = withTimeout(25_000L) {
@@ -92,7 +102,9 @@ class CloudflareAssetAiRepository(
                     rawDescription = rawDescription,
                     assetType = assetType,
                     styleName = stylePreset.namePt,
-                    parallaxLayer = parallaxLayer
+                    parallaxLayer = parallaxLayer,
+                    hasReferenceImage = hasReferenceImage,
+                    referenceMode = referenceMode
                 )
             }
             Result.success(optimized)
@@ -112,7 +124,9 @@ class CloudflareAssetAiRepository(
         aspectPreset: AspectPreset,
         solidBackdropForCutout: Boolean,
         parallaxLayer: ParallaxLayer?,
-        referenceBitmap: Bitmap?
+        referenceBitmap: Bitmap?,
+        referenceMode: ReferenceMode,
+        engine: GenerationEngine
     ): Result<GeneratedAssetResult> {
         return try {
             val hasRef = referenceBitmap != null
@@ -122,16 +136,22 @@ class CloudflareAssetAiRepository(
                 stylePreset = stylePreset,
                 solidBackdropForCutout = solidBackdropForCutout,
                 parallaxLayer = parallaxLayer,
-                hasReferenceImage = hasRef
+                hasReferenceImage = hasRef,
+                referenceMode = referenceMode
             )
             val refBytes = referenceBitmap?.let {
-                storageHelper.encodeBitmapToJpegBytes(it, maxDimension = 768, quality = 90)
+                storageHelper.encodeBitmapToJpegBytes(
+                    bitmap = it,
+                    maxDimension = engine.maxRefDimension,
+                    quality = if (engine == GenerationEngine.PRECISION_KLEIN_9B) 92 else 90
+                )
             }
-            val bitmap = withTimeout(60_000L) {
+            val bitmap = withTimeout(75_000L) {
                 client.generateImageWithFlux2Klein(
                     prompt = finalPrompt,
                     width = aspectPreset.width,
                     height = aspectPreset.height,
+                    modelId = engine.modelId,
                     referenceImageBytes = refBytes,
                     referenceMimeType = "image/jpeg",
                     seed = Random.nextInt(1, 999_999)
@@ -139,7 +159,7 @@ class CloudflareAssetAiRepository(
             }
             Result.success(GeneratedAssetResult(bitmap = bitmap, finalPromptEn = finalPrompt))
         } catch (e: TimeoutCancellationException) {
-            Result.failure(Exception("A geração excedeu 60 segundos. Tente novamente ou use 512px."))
+            Result.failure(Exception("A geração excedeu 75 segundos. Tente novamente ou use o motor Rápido (4B)."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -153,32 +173,41 @@ class CloudflareAssetAiRepository(
         instruction: String,
         assetType: AssetType,
         stylePreset: StylePreset,
-        aspectPreset: AspectPreset
+        aspectPreset: AspectPreset,
+        referenceMode: ReferenceMode,
+        engine: GenerationEngine
     ): Result<GeneratedAssetResult> {
         return try {
             val cleanInstruction = instruction.trim()
-            val editPrompt = buildString {
-                append("Modify and create a cohesive 2D game asset variation of the reference image. ")
-                append("Requested change: ")
-                append(cleanInstruction)
-                append(". Preserve the overall style and readability. ")
-                append(stylePreset.promptSuffix)
-                if (assetType == AssetType.CHARACTER_SPRITE) {
-                    append(", single isolated character centered with clean uniform solid background")
-                }
-            }
-            val refBytes = storageHelper.encodeBitmapToJpegBytes(sourceBitmap, maxDimension = 768, quality = 90)
-            val bitmap = withTimeout(60_000L) {
+            val editPrompt = buildReferenceEditPrompt(
+                core = cleanInstruction,
+                assetType = assetType,
+                stylePreset = stylePreset,
+                solidBackdropForCutout = assetType == AssetType.CHARACTER_SPRITE,
+                parallaxLayer = null,
+                referenceMode = referenceMode
+            )
+            val refBytes = storageHelper.encodeBitmapToJpegBytes(
+                bitmap = sourceBitmap,
+                maxDimension = engine.maxRefDimension,
+                quality = if (engine == GenerationEngine.PRECISION_KLEIN_9B) 92 else 90
+            )
+            val bitmap = withTimeout(75_000L) {
                 client.generateImageWithFlux2Klein(
                     prompt = editPrompt,
                     width = aspectPreset.width,
                     height = aspectPreset.height,
+                    modelId = engine.modelId,
                     referenceImageBytes = refBytes,
                     referenceMimeType = "image/jpeg",
                     seed = Random.nextInt(1, 999_999)
                 )
             }
-            val combinedPrompt = "$originalPromptEn | Variation: $cleanInstruction"
+            val combinedPrompt = if (referenceMode == ReferenceMode.PRESERVE_IDENTITY) {
+                "Edit: $cleanInstruction"
+            } else {
+                "$originalPromptEn | Restyle: $cleanInstruction"
+            }
             Result.success(GeneratedAssetResult(bitmap = bitmap, finalPromptEn = combinedPrompt))
         } catch (e: TimeoutCancellationException) {
             Result.failure(Exception("Tempo esgotado ao gerar variação. Tente novamente."))
@@ -195,27 +224,80 @@ class CloudflareAssetAiRepository(
         stylePreset: StylePreset,
         solidBackdropForCutout: Boolean,
         parallaxLayer: ParallaxLayer?,
-        hasReferenceImage: Boolean
+        hasReferenceImage: Boolean,
+        referenceMode: ReferenceMode
     ): String {
         val core = description.trim()
-        val refPrefix = if (hasReferenceImage) {
-            "Use the provided reference image as structural and silhouette guide, transforming it into a polished 2D game asset matching this description: "
-        } else {
-            ""
+        if (hasReferenceImage) {
+            return buildReferenceEditPrompt(
+                core = core,
+                assetType = assetType,
+                stylePreset = stylePreset,
+                solidBackdropForCutout = solidBackdropForCutout,
+                parallaxLayer = parallaxLayer,
+                referenceMode = referenceMode
+            )
         }
         return when (assetType) {
             AssetType.CHARACTER_SPRITE -> {
                 val framing = if (solidBackdropForCutout) {
-                    "single full-body 2D game character sprite centered with generous margin, standing clear silhouette, on a completely flat solid uniform dark slate #1B2030 studio backdrop with zero floor shadows, no scenery, easy cutout background"
+                    "single full-body 2D game character sprite centered with generous margin, pose strictly as described, crisp silhouette, on a completely flat solid uniform dark slate #1B2030 studio backdrop with zero floor shadows, no scenery, easy cutout background"
                 } else {
-                    "single full-body 2D game character sprite centered with clear silhouette and dramatic rim lighting"
+                    "single full-body 2D game character sprite centered, pose strictly as described, clear silhouette and dramatic rim lighting"
                 }
-                "$refPrefix$core, $framing, ${stylePreset.promptSuffix}"
+                "$core, $framing, ${stylePreset.promptSuffix}"
             }
 
             AssetType.BACKGROUND_PARALLAX -> {
                 val layerHint = (parallaxLayer ?: ParallaxLayer.FULL_SCENE).promptHint
-                "$refPrefix$core, $layerHint, wide horizontal composition, ${stylePreset.promptSuffix}"
+                "$core, $layerHint, wide horizontal composition, ${stylePreset.promptSuffix}"
+            }
+        }
+    }
+
+    private fun buildReferenceEditPrompt(
+        core: String,
+        assetType: AssetType,
+        stylePreset: StylePreset,
+        solidBackdropForCutout: Boolean,
+        parallaxLayer: ParallaxLayer?,
+        referenceMode: ReferenceMode
+    ): String {
+        return when (referenceMode) {
+            ReferenceMode.PRESERVE_IDENTITY -> {
+                val subjectFraming = when (assetType) {
+                    AssetType.CHARACTER_SPRITE -> {
+                        if (solidBackdropForCutout) {
+                            "Keep the full body completely visible and centered with generous margin on a completely flat solid uniform dark slate #1B2030 studio backdrop with zero floor shadows, no scenery, easy cutout background."
+                        } else {
+                            "Keep the full body completely visible and centered with generous margin."
+                        }
+                    }
+
+                    AssetType.BACKGROUND_PARALLAX -> {
+                        val layerHint = (parallaxLayer ?: ParallaxLayer.FULL_SCENE).promptHint
+                        "Maintain a cohesive wide horizontal composition ($layerHint)."
+                    }
+                }
+                "Edit the exact subject from the reference image. Preserve 100% of the character's identity, facial features, facial hair, hair, exact colors, clothing patterns, distressed textures, materials, art style, lighting mood, and held props exactly as shown in the reference image. Apply ONLY this change: $core. Do NOT copy the original standing silhouette if a new pose or action is requested; dramatically reposition torso, hips, knees, legs, feet, and arms to execute the requested pose naturally. $subjectFraming"
+            }
+
+            ReferenceMode.RESTYLE -> {
+                when (assetType) {
+                    AssetType.CHARACTER_SPRITE -> {
+                        val framing = if (solidBackdropForCutout) {
+                            "single full-body 2D game character sprite centered with generous margin, pose strictly as described, on a completely flat solid uniform dark slate #1B2030 studio backdrop with zero floor shadows, no scenery, easy cutout background"
+                        } else {
+                            "single full-body 2D game character sprite centered, pose strictly as described, crisp silhouette"
+                        }
+                        "Restyle and transform the reference image into a polished 2D game asset matching this description: $core, $framing, ${stylePreset.promptSuffix}"
+                    }
+
+                    AssetType.BACKGROUND_PARALLAX -> {
+                        val layerHint = (parallaxLayer ?: ParallaxLayer.FULL_SCENE).promptHint
+                        "Restyle and transform the reference image into a polished 2D game parallax background matching this description: $core, $layerHint, wide horizontal composition, ${stylePreset.promptSuffix}"
+                    }
+                }
             }
         }
     }

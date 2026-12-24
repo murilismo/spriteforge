@@ -18,7 +18,9 @@ import com.example.data.media.MediaExportHelper
 import com.example.data.model.AspectPreset
 import com.example.data.model.AssetType
 import com.example.data.model.BgRemovalMode
+import com.example.data.model.GenerationEngine
 import com.example.data.model.PreviewBackdrop
+import com.example.data.model.ReferenceMode
 import com.example.data.model.StyleCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,6 +64,8 @@ data class EditorUiState(
     val isSavingCutout: Boolean = false,
     val backdrop: PreviewBackdrop = PreviewBackdrop.CHECKER,
     val variationInstruction: String = "",
+    val variationMode: ReferenceMode = ReferenceMode.PRESERVE_IDENTITY,
+    val variationEngine: GenerationEngine = GenerationEngine.FAST_KLEIN_4B,
     val variationState: VariationUiState = VariationUiState.Idle,
     val isExporting: Boolean = false
 )
@@ -256,6 +260,14 @@ class AssetDetailViewModel(
         _editorState.update { it.copy(variationInstruction = text) }
     }
 
+    fun selectVariationMode(mode: ReferenceMode) {
+        _editorState.update { it.copy(variationMode = mode) }
+    }
+
+    fun selectVariationEngine(engine: GenerationEngine) {
+        _editorState.update { it.copy(variationEngine = engine) }
+    }
+
     fun generateVariation(customInstruction: String? = null) {
         val currentEntity = asset.value ?: return
         val instruction = (customInstruction ?: _editorState.value.variationInstruction).trim()
@@ -296,13 +308,16 @@ class AssetDetailViewModel(
                     return@launch
                 }
 
+                val currentEditor = _editorState.value
                 val result = aiRepository.generateVariation(
                     sourceBitmap = sourceBmp,
                     originalPromptEn = currentEntity.finalPromptEn,
                     instruction = instruction,
                     assetType = AssetType.fromStorage(currentEntity.assetType),
                     stylePreset = StyleCatalog.byId(currentEntity.stylePresetId),
-                    aspectPreset = AspectPreset.byId(currentEntity.aspectPresetId)
+                    aspectPreset = AspectPreset.byId(currentEntity.aspectPresetId),
+                    referenceMode = currentEditor.variationMode,
+                    engine = currentEditor.variationEngine
                 )
 
                 result.onSuccess { generated ->

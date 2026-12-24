@@ -72,6 +72,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.AssetEntity
 import com.example.data.local.ProjectWithCount
+import com.example.data.model.AspectPreset
 import com.example.data.model.AssetType
 import com.example.data.model.ParallaxLayer
 import com.example.data.model.PreviewBackdrop
@@ -452,8 +453,13 @@ fun AssetDetailScreen(
                 item(key = "variation_card") {
                     VariationCard(
                         instruction = editorState.variationInstruction,
+                        referenceMode = editorState.variationMode,
+                        engine = editorState.variationEngine,
+                        aspectPreset = AspectPreset.byId(asset.aspectPresetId),
                         variationState = editorState.variationState,
                         onInstructionChange = viewModel::updateVariationInstruction,
+                        onSelectMode = viewModel::selectVariationMode,
+                        onSelectEngine = viewModel::selectVariationEngine,
                         onGenerate = viewModel::generateVariation,
                         onCancel = viewModel::cancelVariation
                     )

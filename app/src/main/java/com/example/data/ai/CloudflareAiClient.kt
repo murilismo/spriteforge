@@ -6,6 +6,7 @@ import android.util.Base64
 import com.example.BuildConfig
 import com.example.data.model.AssetType
 import com.example.data.model.ParallaxLayer
+import com.example.data.model.ReferenceMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -93,12 +94,13 @@ class CloudflareAiClient(
         prompt: String,
         width: Int,
         height: Int,
+        modelId: String = MODEL_FLUX_2_KLEIN,
         referenceImageBytes: ByteArray? = null,
         referenceMimeType: String = "image/jpeg",
         seed: Int? = null
     ): Bitmap = withContext(Dispatchers.IO) {
         val (accId, token) = requireCredentials()
-        val url = "https://api.cloudflare.com/client/v4/accounts/$accId/ai/run/$MODEL_FLUX_2_KLEIN"
+        val url = "https://api.cloudflare.com/client/v4/accounts/$accId/ai/run/$modelId"
 
         val multipartBuilder = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -156,26 +158,32 @@ class CloudflareAiClient(
         rawDescription: String,
         assetType: AssetType,
         styleName: String,
-        parallaxLayer: ParallaxLayer?
+        parallaxLayer: ParallaxLayer?,
+        hasReferenceImage: Boolean = false,
+        referenceMode: ReferenceMode = ReferenceMode.PRESERVE_IDENTITY
     ): String = withContext(Dispatchers.IO) {
         val (accId, token) = requireCredentials()
         val url = "https://api.cloudflare.com/client/v4/accounts/$accId/ai/run/$MODEL_LLAMA_INSTRUCT"
 
-        val typeInstruction = when (assetType) {
-            AssetType.CHARACTER_SPRITE ->
-                "It is a single centered 2D game character/sprite, full body clearly visible with margin around edges, crisp silhouette, suitable for cutting out."
-            AssetType.BACKGROUND_PARALLAX ->
-                "It is a 2D side-scrolling game parallax background layer (${parallaxLayer?.labelPt ?: "Full scene"}), wide atmospheric depth, cohesive horizon."
+        val systemPrompt = when {
+            hasReferenceImage && referenceMode == ReferenceMode.PRESERVE_IDENTITY ->
+                "You are an expert AI image-editing prompt engineer for FLUX.2. The user attached a reference image and wants to edit ONLY the pose, expression, or requested change while keeping 100% of the character's identity unchanged. Translate their Portuguese request into a direct, concise English editing instruction (max 50 words). Do NOT mention art styles (no low-poly, pixel art, neon, cartoon, etc.) and do NOT alter colors, clothes, face, hair, textures, or held props unless explicitly requested. When changing pose (e.g. crouching, running, attacking, jumping, hurt, lying down), explicitly describe the anatomical repositioning (hips, knees, torso tilt, feet placement, arms, head angle). Return ONLY the English instruction with no quotes or commentary."
+
+            hasReferenceImage && referenceMode == ReferenceMode.RESTYLE ->
+                "You are an expert 2D game art prompt engineer. Translate the user's Portuguese description into a concise vivid English instruction (max 45 words) to restyle the attached reference image in the '$styleName' style while faithfully executing any requested pose or action (do NOT force a standing pose). Return ONLY the English text with no quotes or commentary."
+
+            assetType == AssetType.CHARACTER_SPRITE ->
+                "You are an expert 2D game art prompt engineer. Translate the user's description from Portuguese to concise vivid English for FLUX image generation. It is a single centered full-body 2D game character sprite with margin around edges and crisp silhouette, preserving the exact pose requested (do NOT assume standing if another pose is mentioned). Style context: $styleName. Return ONLY the refined English description (max 45 words). No quotes, no markdown, no extra commentary."
+
+            else ->
+                "You are an expert 2D game art prompt engineer. Translate the user's description from Portuguese to concise vivid English for FLUX image generation. It is a 2D side-scrolling game parallax background layer (${parallaxLayer?.labelPt ?: "Full scene"}), wide atmospheric depth, cohesive horizon. Style context: $styleName. Return ONLY the refined English description (max 45 words). No quotes, no markdown, no extra commentary."
         }
 
         val messages = JSONArray().apply {
             put(
                 JSONObject().apply {
                     put("role", "system")
-                    put(
-                        "content",
-                        "You are an expert 2D game art prompt engineer. Translate the user's description from Portuguese to concise vivid English for FLUX image generation. $typeInstruction Style context: $styleName. Return ONLY the refined English description (max 45 words). No quotes, no markdown, no extra commentary."
-                    )
+                    put("content", systemPrompt)
                 }
             )
             put(

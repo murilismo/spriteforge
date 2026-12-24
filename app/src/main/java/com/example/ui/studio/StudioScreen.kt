@@ -88,8 +88,10 @@ import com.example.data.local.AssetEntity
 import com.example.data.local.ProjectWithCount
 import com.example.data.model.AspectPreset
 import com.example.data.model.AssetType
+import com.example.data.model.GenerationEngine
 import com.example.data.model.ParallaxLayer
 import com.example.data.model.PromptIdeas
+import com.example.data.model.ReferenceMode
 import com.example.data.model.StyleCatalog
 import com.example.data.model.StylePreset
 import com.example.ui.components.CheckerboardBackground
@@ -123,6 +125,8 @@ fun StudioScreen(
     onExportGeneratedAsset: (AssetEntity) -> Unit,
     onAttachReference: (Uri) -> Unit,
     onClearReference: () -> Unit,
+    onSelectReferenceMode: (ReferenceMode) -> Unit = {},
+    onSelectEngine: (GenerationEngine) -> Unit = {},
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -178,9 +182,12 @@ fun StudioScreen(
             }
 
             item(key = "prompt_box") {
+                val isIdentityEdit = formState.referenceBitmap != null &&
+                    formState.referenceMode == ReferenceMode.PRESERVE_IDENTITY
                 PromptInputCard(
                     description = formState.description,
                     assetType = formState.assetType,
+                    isIdentityEdit = isIdentityEdit,
                     isOptimizing = formState.isOptimizingPrompt,
                     optimizeMessage = formState.optimizeMessage,
                     isOptimizeError = formState.isOptimizeError,
@@ -193,6 +200,8 @@ fun StudioScreen(
                 ReferenceImageCard(
                     bitmap = formState.referenceBitmap,
                     isLoading = formState.isLoadingReference,
+                    referenceMode = formState.referenceMode,
+                    onSelectMode = onSelectReferenceMode,
                     onPickImage = {
                         photoPickerLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -203,16 +212,32 @@ fun StudioScreen(
             }
 
             item(key = "style_presets") {
+                val bypassedByIdentity = formState.referenceBitmap != null &&
+                    formState.referenceMode == ReferenceMode.PRESERVE_IDENTITY
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(
                         title = "ESTILO ARTÍSTICO",
                         trailing = {
-                            StudioTag(
-                                text = formState.selectedStyle.chipTag,
-                                accentColor = Color(formState.selectedStyle.accentHex)
-                            )
+                            if (bypassedByIdentity) {
+                                StudioTag(
+                                    text = "IGNORADO · IDENTIDADE",
+                                    accentColor = MaterialTheme.colorScheme.secondary
+                                )
+                            } else {
+                                StudioTag(
+                                    text = formState.selectedStyle.chipTag,
+                                    accentColor = Color(formState.selectedStyle.accentHex)
+                                )
+                            }
                         }
                     )
+                    if (bypassedByIdentity) {
+                        Text(
+                            text = "Desativado para não alterar cores, rosto ou texturas da referência. Mude para \"Reestilizar\" se quiser aplicar um preset.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(end = 4.dp)
@@ -220,7 +245,8 @@ fun StudioScreen(
                         items(StyleCatalog.presets, key = { it.id }) { preset ->
                             StylePresetChipCard(
                                 preset = preset,
-                                selected = preset.id == formState.selectedStyleId,
+                                selected = !bypassedByIdentity && preset.id == formState.selectedStyleId,
+                                enabled = !bypassedByIdentity,
                                 onClick = { onSelectStyle(preset.id) }
                             )
                         }
@@ -231,6 +257,7 @@ fun StudioScreen(
             item(key = "framing_options") {
                 FramingOptionsCard(
                     formState = formState,
+                    onSelectEngine = onSelectEngine,
                     onSelectAspect = onSelectAspect,
                     onToggleSolidBackdrop = onToggleSolidBackdrop,
                     onSelectParallaxLayer = onSelectParallaxLayer
@@ -271,10 +298,14 @@ fun StudioScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        val ctaText = if (formState.referenceBitmap != null) {
-                            "Gerar com referência · ~${formState.estimatedTotalNeurons}N"
-                        } else {
-                            "Gerar Asset · ~${formState.estimatedTotalNeurons} Neurons"
+                        val modelShort = if (formState.engine == GenerationEngine.PRECISION_KLEIN_9B) "9B" else "4B"
+                        val ctaText = when {
+                            formState.referenceBitmap != null && formState.referenceMode == ReferenceMode.PRESERVE_IDENTITY ->
+                                "Editar pose · $modelShort (~${formState.estimatedTotalNeurons}N)"
+                            formState.referenceBitmap != null ->
+                                "Reestilizar · $modelShort (~${formState.estimatedTotalNeurons}N)"
+                            else ->
+                                "Gerar Asset · $modelShort (~${formState.estimatedTotalNeurons}N)"
                         }
                         Text(
                             text = ctaText,
@@ -578,16 +609,17 @@ private fun AssetTypeSegmentedControl(
 private fun PromptInputCard(
     description: String,
     assetType: AssetType,
+    isIdentityEdit: Boolean,
     isOptimizing: Boolean,
     optimizeMessage: String?,
     isOptimizeError: Boolean,
     onUpdateDescription: (String) -> Unit,
     onOptimize: () -> Unit
 ) {
-    val suggestions = if (assetType == AssetType.CHARACTER_SPRITE) {
-        PromptIdeas.spriteSuggestions
-    } else {
-        PromptIdeas.parallaxSuggestions
+    val suggestions = when {
+        isIdentityEdit && assetType == AssetType.CHARACTER_SPRITE -> PromptIdeas.poseSuggestions
+        assetType == AssetType.CHARACTER_SPRITE -> PromptIdeas.spriteSuggestions
+        else -> PromptIdeas.parallaxSuggestions
     }
 
     Surface(
@@ -601,7 +633,7 @@ private fun PromptInputCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SectionHeader(
-                title = "DESCRIÇÃO DO ASSET",
+                title = if (isIdentityEdit) "O QUE ALTERAR NA REFERÊNCIA" else "DESCRIÇÃO DO ASSET",
                 trailing = {
                     Surface(
                         onClick = { if (!isOptimizing) onOptimize() },
@@ -646,10 +678,12 @@ private fun PromptInputCard(
                 onValueChange = onUpdateDescription,
                 placeholder = {
                     Text(
-                        text = if (assetType == AssetType.CHARACTER_SPRITE) {
-                            "Ex.: Guerreira elfa com armadura de cristal e espada luminosa"
-                        } else {
-                            "Ex.: Floresta de ruínas antigas ao pôr do sol com névoa dourada"
+                        text = when {
+                            isIdentityEdit -> "Ex.: Agachado em postura furtiva, mantendo o mesmo frasco nas mãos"
+                            assetType == AssetType.CHARACTER_SPRITE ->
+                                "Ex.: Guerreira elfa com armadura de cristal e espada luminosa"
+                            else ->
+                                "Ex.: Floresta de ruínas antigas ao pôr do sol com névoa dourada"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = StudioTheme.extras.textTertiary
@@ -714,17 +748,20 @@ private fun PromptInputCard(
 private fun StylePresetChipCard(
     preset: StylePreset,
     selected: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val accent = Color(preset.accentHex)
     val secondary = Color(preset.secondaryHex)
+    val cardAlpha = if (enabled) 1f else 0.48f
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer,
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = cardAlpha),
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) accent else StudioTheme.extras.borderSoft
+            color = if (selected) accent else StudioTheme.extras.borderSoft.copy(alpha = cardAlpha)
         ),
         modifier = Modifier
             .width(142.dp)
@@ -784,11 +821,13 @@ private fun StylePresetChipCard(
 @Composable
 private fun FramingOptionsCard(
     formState: StudioFormState,
+    onSelectEngine: (GenerationEngine) -> Unit,
     onSelectAspect: (AspectPreset) -> Unit,
     onToggleSolidBackdrop: (Boolean) -> Unit,
     onSelectParallaxLayer: (ParallaxLayer) -> Unit
 ) {
     val aspects = remember(formState.assetType) { AspectPreset.forType(formState.assetType) }
+    val hasRef = formState.referenceBitmap != null
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -800,17 +839,72 @@ private fun FramingOptionsCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            SectionHeader(title = "MOTOR IA E QUALIDADE")
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GenerationEngine.entries.forEach { engineOption ->
+                    val selected = formState.engine == engineOption
+                    val cost = engineOption.estimateNeurons(
+                        width = formState.aspectPreset.width,
+                        height = formState.aspectPreset.height,
+                        hasReference = hasRef
+                    )
+                    Surface(
+                        onClick = { onSelectEngine(engineOption) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        },
+                        border = BorderStroke(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else StudioTheme.extras.borderSoft
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 56.dp)
+                            .testTag("engine_chip_${engineOption.name}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = engineOption.shortLabelPt,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "~${cost}N nesta saída",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                text = formState.engine.descriptionPt,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             SectionHeader(title = "ENQUADRAMENTO E FORMATO")
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(aspects, key = { it.id }) { preset ->
                     val selected = formState.aspectPreset == preset
+                    val cost = formState.engine.estimateNeurons(preset.width, preset.height, hasRef)
                     FilterChip(
                         selected = selected,
                         onClick = { onSelectAspect(preset) },
                         label = {
                             Text(
-                                text = "${preset.label} · ~${preset.estimatedNeurons}N",
+                                text = "${preset.label} · ~${cost}N",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         },
@@ -825,6 +919,22 @@ private fun FramingOptionsCard(
                             selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
                         ),
                         modifier = Modifier.heightIn(min = 48.dp)
+                    )
+                }
+            }
+
+            if (hasRef && formState.assetType == AssetType.CHARACTER_SPRITE && formState.aspectPreset == AspectPreset.SPRITE_PORTRAIT) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = StudioTheme.extras.amberSoft,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Dica: para poses agachadas ou de ataque, prefira 1:1 para dar espaço horizontal às pernas dobradas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -1145,6 +1255,8 @@ fun CreateProjectDialog(
 private fun ReferenceImageCard(
     bitmap: android.graphics.Bitmap?,
     isLoading: Boolean,
+    referenceMode: ReferenceMode,
+    onSelectMode: (ReferenceMode) -> Unit,
     onPickImage: () -> Unit,
     onClear: () -> Unit
 ) {
@@ -1206,7 +1318,7 @@ private fun ReferenceImageCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Use um rascunho ou sprite da galeria como base",
+                        text = "Use um sprite para mudar pose ou reestilizar",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1214,57 +1326,102 @@ private fun ReferenceImageCard(
                 StudioTag(text = "IMG→IMG", accentColor = secondary)
             }
         } else {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    CheckerboardBackground(modifier = Modifier.fillMaxSize(), cellSize = 6.dp)
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = stringResource(id = R.string.cd_asset_preview),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
+                        CheckerboardBackground(modifier = Modifier.fillMaxSize(), cellSize = 6.dp)
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(id = R.string.cd_asset_preview),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        StudioTag(text = "IMG→IMG ATIVO", accentColor = secondary)
+                        Text(
+                            text = "${bitmap.width}×${bitmap.height}px · Referência ativa",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    IconButton(
+                        onClick = onPickImage,
+                        modifier = Modifier.testTag("replace_reference_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = stringResource(id = R.string.cd_replace_reference),
+                            tint = secondary
+                        )
+                    }
+                    IconButton(
+                        onClick = onClear,
+                        modifier = Modifier.testTag("remove_reference_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(id = R.string.cd_remove_reference),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StudioTag(text = "IMG→IMG ATIVO", accentColor = secondary)
-                    Text(
-                        text = "${bitmap.width}×${bitmap.height}px · Guia de silhueta",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    ReferenceMode.entries.forEach { mode ->
+                        val selected = referenceMode == mode
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectMode(mode) },
+                            label = {
+                                Text(
+                                    text = mode.labelPt,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = StudioTheme.extras.borderSoft,
+                                selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("ref_mode_${mode.name}")
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = onPickImage,
-                    modifier = Modifier.testTag("replace_reference_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapHoriz,
-                        contentDescription = stringResource(id = R.string.cd_replace_reference),
-                        tint = secondary
-                    )
-                }
-                IconButton(
-                    onClick = onClear,
-                    modifier = Modifier.testTag("remove_reference_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(id = R.string.cd_remove_reference),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = referenceMode.helperPt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

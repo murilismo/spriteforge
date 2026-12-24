@@ -14,7 +14,9 @@ import com.example.data.local.ProjectWithCount
 import com.example.data.media.ImageStorageHelper
 import com.example.data.model.AspectPreset
 import com.example.data.model.AssetType
+import com.example.data.model.GenerationEngine
 import com.example.data.model.ParallaxLayer
+import com.example.data.model.ReferenceMode
 import com.example.data.model.StyleCatalog
 import com.example.data.model.StylePreset
 import kotlinx.coroutines.CancellationException
@@ -47,13 +49,19 @@ data class StudioFormState(
     val optimizeMessage: String? = null,
     val isOptimizeError: Boolean = false,
     val referenceBitmap: Bitmap? = null,
-    val isLoadingReference: Boolean = false
+    val isLoadingReference: Boolean = false,
+    val referenceMode: ReferenceMode = ReferenceMode.PRESERVE_IDENTITY,
+    val engine: GenerationEngine = GenerationEngine.FAST_KLEIN_4B
 ) {
     val selectedStyle: StylePreset
         get() = StyleCatalog.byId(selectedStyleId)
 
     val estimatedTotalNeurons: Int
-        get() = aspectPreset.estimatedNeurons + if (referenceBitmap != null) 11 else 0
+        get() = engine.estimateNeurons(
+            width = aspectPreset.width,
+            height = aspectPreset.height,
+            hasReference = referenceBitmap != null
+        )
 }
 
 class StudioViewModel(
@@ -163,6 +171,14 @@ class StudioViewModel(
         _formState.update { it.copy(referenceBitmap = null, isLoadingReference = false) }
     }
 
+    fun selectReferenceMode(mode: ReferenceMode) {
+        _formState.update { it.copy(referenceMode = mode, optimizeMessage = null) }
+    }
+
+    fun selectEngine(engine: GenerationEngine) {
+        _formState.update { it.copy(engine = engine) }
+    }
+
     fun optimizeDescription() {
         val current = _formState.value
         val raw = current.description.trim()
@@ -179,18 +195,26 @@ class StudioViewModel(
             _formState.update {
                 it.copy(isOptimizingPrompt = true, optimizeMessage = null, isOptimizeError = false)
             }
+            val hasRef = current.referenceBitmap != null
             val result = aiRepository.optimizeDescription(
                 rawDescription = raw,
                 assetType = current.assetType,
                 stylePreset = current.selectedStyle,
-                parallaxLayer = if (current.assetType == AssetType.BACKGROUND_PARALLAX) current.parallaxLayer else null
+                parallaxLayer = if (current.assetType == AssetType.BACKGROUND_PARALLAX) current.parallaxLayer else null,
+                hasReferenceImage = hasRef,
+                referenceMode = current.referenceMode
             )
             result.onSuccess { optimized ->
+                val okMsg = if (hasRef && current.referenceMode == ReferenceMode.PRESERVE_IDENTITY) {
+                    "Instrução de edição otimizada mantendo a identidade da referência."
+                } else {
+                    "Descrição otimizada em inglês para máxima fidelidade no FLUX."
+                }
                 _formState.update {
                     it.copy(
                         description = optimized,
                         isOptimizingPrompt = false,
-                        optimizeMessage = "Descrição otimizada em inglês para máxima fidelidade no FLUX.",
+                        optimizeMessage = okMsg,
                         isOptimizeError = false
                     )
                 }
@@ -249,7 +273,9 @@ class StudioViewModel(
                     aspectPreset = current.aspectPreset,
                     solidBackdropForCutout = current.solidBackdropForCutout,
                     parallaxLayer = if (current.assetType == AssetType.BACKGROUND_PARALLAX) current.parallaxLayer else null,
-                    referenceBitmap = current.referenceBitmap
+                    referenceBitmap = current.referenceBitmap,
+                    referenceMode = current.referenceMode,
+                    engine = current.engine
                 )
                 result.onSuccess { generated ->
                     val prefix = if (current.assetType == AssetType.CHARACTER_SPRITE) "sprite" else "parallax"

@@ -96,6 +96,60 @@ enum class PreviewBackdrop(val labelPt: String) {
     MINT_TEST("Teste cor")
 }
 
+enum class ReferenceMode(val labelPt: String, val helperPt: String) {
+    PRESERVE_IDENTITY(
+        labelPt = "Manter identidade",
+        helperPt = "Preserva rosto, roupas, cores e texturas; altera só a pose ou ação pedida."
+    ),
+    RESTYLE(
+        labelPt = "Reestilizar",
+        helperPt = "Aplica o preset de estilo escolhido por cima da imagem de referência."
+    )
+}
+
+enum class GenerationEngine(
+    val modelId: String,
+    val labelPt: String,
+    val shortLabelPt: String,
+    val descriptionPt: String,
+    val maxRefDimension: Int
+) {
+    FAST_KLEIN_4B(
+        modelId = "@cf/black-forest-labs/flux-2-klein-4b",
+        labelPt = "Rápido (Klein 4B)",
+        shortLabelPt = "4B Rápido",
+        descriptionPt = "Econômico para testar várias ideias por dia",
+        maxRefDimension = 768
+    ),
+    PRECISION_KLEIN_9B(
+        modelId = "@cf/black-forest-labs/flux-2-klein-9b",
+        labelPt = "Precisão (Klein 9B)",
+        shortLabelPt = "9B Preciso",
+        descriptionPt = "Mais fiel em poses e identidade (~7/dia grátis)",
+        maxRefDimension = 1024
+    );
+
+    fun estimateNeurons(width: Int, height: Int, hasReference: Boolean): Int {
+        return when (this) {
+            FAST_KLEIN_4B -> {
+                val tilesX = (width + 511) / 512
+                val tilesY = (height + 511) / 512
+                val outputCost = (tilesX * tilesY * 26.05f).toInt()
+                val inputCost = if (hasReference) 11 else 0
+                outputCost + inputCost
+            }
+
+            PRECISION_KLEIN_9B -> {
+                val megapixels = (width.toFloat() * height.toFloat()) / 1_048_576f
+                val extraMp = (megapixels - 1f).coerceAtLeast(0f)
+                val outputCost = (1363.64f + extraMp * 181.82f).toInt()
+                val inputCost = if (hasReference) 182 else 0
+                outputCost + inputCost
+            }
+        }
+    }
+}
+
 @Immutable
 data class StylePreset(
     val id: String,
@@ -238,6 +292,15 @@ object PromptIdeas {
         "Cidade cyberpunk noturna com arranha-céus e letreiros neon",
         "Caverna de cristais bioluminescentes azulados subterrânea",
         "Montanhas nevadas épicas sob céu boreal esmeralda"
+    )
+
+    val poseSuggestions: List<String> = listOf(
+        "Agachado em postura furtiva, joelhos dobrados e tronco baixo",
+        "Correndo para a direita em passada larga e dinâmica",
+        "Golpe de ataque vigoroso inclinado para frente",
+        "Pulando no ar com joelhos recolhidos e braços erguidos",
+        "Recuando para trás após levar dano",
+        "Caído no chão derrotado em visão lateral"
     )
 
     val refinementSuggestions: List<String> = listOf(

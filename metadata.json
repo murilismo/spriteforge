@@ -1,0 +1,6 @@
+{
+  "name": "SpriteForge",
+  "description": "Estúdio escuro para gerar sprites, personagens e cenários parallax 2D com Cloudflare Workers AI, remoção de fundo transparente e galeria local por projetos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

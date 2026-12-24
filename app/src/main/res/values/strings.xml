@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">SpriteForge</string>
+    <string name="nav_studio">Estúdio</string>
+    <string name="nav_projects">Projetos</string>
+    <string name="nav_styles">Estilos</string>
+    <string name="cd_app_logo">Logo do SpriteForge</string>
+    <string name="cd_hero_banner">Cenário parallax em estilo estúdio escuro</string>
+    <string name="cd_empty_gallery">Ilustração de galeria vazia</string>
+    <string name="cd_back">Voltar</string>
+    <string name="cd_add_project">Novo projeto</string>
+    <string name="cd_asset_preview">Prévia do asset gerado</string>
+    <string name="cd_delete_asset">Excluir asset</string>
+    <string name="cd_export_png">Exportar PNG</string>
+    <string name="cd_share_png">Compartilhar PNG</string>
+    <string name="cd_move_project">Mover para outro projeto</string>
+    <string name="cd_clear_search">Limpar busca</string>
+    <string name="cd_edit_project">Editar projeto</string>
+    <string name="cd_delete_project">Excluir projeto</string>
+    <string name="cd_optimize_prompt">Otimizar e traduzir descrição</string>
+    <string name="cd_import_image">Importar imagem da galeria</string>
+    <string name="cd_replace_reference">Trocar imagem de referência</string>
+    <string name="cd_remove_reference">Remover imagem de referência</string>
+</resources>

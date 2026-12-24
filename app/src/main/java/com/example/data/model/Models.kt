@@ -125,6 +125,18 @@ object StyleCatalog {
             chipTag = "16-BIT"
         ),
         StylePreset(
+            id = "lowpoly_neon",
+            namePt = "Low-Poly Neon",
+            subtitlePt = "Facetado prismático",
+            descriptionPt = "Polígonos triangulares nítidos com cores vibrantes e reflexos neon.",
+            promptSuffix = "stylized sculptural low-poly triangulated polygon game art, crisp flat-shaded triangular facets forming anatomy clothing and props, iridescent holographic neon cyan and hot magenta rim lighting with subtle violet bounce facets across planes, vibrant saturated chromatic palette, sharp crystalline edges, clean readable silhouette, modern indie 3D-inspired 2D sprite render, no text",
+            spriteTipPt = "Descreva roupas marcantes, pose e acessório — as facetas neon realçam bordas e tecidos.",
+            parallaxTipPt = "Use formas geométricas angulares com névoa escura e luzes ciano/magenta no horizonte.",
+            accentHex = 0xFFFF2EA6,
+            secondaryHex = 0xFF00D4FF,
+            chipTag = "LOW-POLY"
+        ),
+        StylePreset(
             id = "pixel_32",
             namePt = "Pixel Art 32-bit",
             subtitlePt = "Indie detalhado",

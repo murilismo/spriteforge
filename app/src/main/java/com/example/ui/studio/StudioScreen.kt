@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
@@ -122,6 +123,7 @@ fun StudioScreen(
     onExportGeneratedAsset: (AssetEntity) -> Unit,
     onAttachReference: (Uri) -> Unit,
     onClearReference: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showProjectPicker by remember { mutableStateOf(false) }
@@ -156,13 +158,15 @@ fun StudioScreen(
             item(key = "hero") {
                 StudioHeroCard(
                     activeProjectName = activeProject?.name ?: "Meu Primeiro Jogo",
-                    onProjectClick = { showProjectPicker = true }
+                    isAiConfigured = isAiConfigured,
+                    onProjectClick = { showProjectPicker = true },
+                    onSettingsClick = onOpenSettings
                 )
             }
 
             if (!isAiConfigured) {
                 item(key = "secrets_banner") {
-                    CredentialStatusBanner()
+                    CredentialStatusBanner(onConfigureClick = onOpenSettings)
                 }
             }
 
@@ -349,12 +353,14 @@ fun StudioScreen(
 @Composable
 private fun StudioHeroCard(
     activeProjectName: String,
-    onProjectClick: () -> Unit
+    isAiConfigured: Boolean,
+    onProjectClick: () -> Unit,
+    onSettingsClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(138.dp),
+            .height(142.dp),
         shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, StudioTheme.extras.border)
     ) {
@@ -381,7 +387,7 @@ private fun StudioHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(18.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -391,7 +397,8 @@ private fun StudioHeroCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.app_icon_spriteforge),
@@ -403,37 +410,78 @@ private fun StudioHeroCard(
                         Text(
                             text = "SpriteForge",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Surface(
-                        onClick = onProjectClick,
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("studio_project_chip")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            onClick = onProjectClick,
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("studio_project_chip")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = activeProjectName,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 120.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = activeProjectName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 96.dp)
+                                )
+                            }
+                        }
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            IconButton(
+                                onClick = onSettingsClick,
+                                modifier = Modifier.testTag("studio_settings_button")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = stringResource(id = R.string.cd_open_settings),
+                                        tint = if (isAiConfigured) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            if (!isAiConfigured) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 8.dp, end = 8.dp)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
                         }
                     }
                 }

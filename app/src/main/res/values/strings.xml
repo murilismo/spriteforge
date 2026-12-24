@@ -20,4 +20,6 @@
     <string name="cd_import_image">Importar imagem da galeria</string>
     <string name="cd_replace_reference">Trocar imagem de referência</string>
     <string name="cd_remove_reference">Remover imagem de referência</string>
+    <string name="cd_open_settings">Configurações da API</string>
+    <string name="cd_toggle_token_visibility">Mostrar ou ocultar token</string>
 </resources>

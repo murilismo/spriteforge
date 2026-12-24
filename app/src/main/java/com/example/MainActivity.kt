@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.ai.CloudflareAiClient
 import com.example.data.ai.CloudflareAssetAiRepository
+import com.example.data.ai.CloudflareCredentialsStore
 import com.example.data.local.AppDatabase
 import com.example.data.local.AssetRepository
 import com.example.data.media.ImageStorageHelper
@@ -60,6 +61,7 @@ import com.example.ui.detail.AssetDetailScreen
 import com.example.ui.detail.AssetDetailViewModel
 import com.example.ui.projects.ProjectsScreen
 import com.example.ui.projects.ProjectsViewModel
+import com.example.ui.settings.ApiSettingsDialog
 import com.example.ui.studio.StudioScreen
 import com.example.ui.studio.StudioViewModel
 import com.example.ui.styles.StylesScreen
@@ -107,8 +109,9 @@ class MainActivity : ComponentActivity() {
             assetDao = database.assetDao(),
             storageHelper = storageHelper
         )
+        val credentialsStore = CloudflareCredentialsStore(applicationContext)
         val aiRepository = CloudflareAssetAiRepository(
-            client = CloudflareAiClient(),
+            client = CloudflareAiClient(credentialsStore = credentialsStore),
             storageHelper = storageHelper
         )
 
@@ -117,6 +120,7 @@ class MainActivity : ComponentActivity() {
                 SpriteForgeApp(
                     assetRepository = assetRepository,
                     aiRepository = aiRepository,
+                    credentialsStore = credentialsStore,
                     storageHelper = storageHelper
                 )
             }
@@ -128,6 +132,7 @@ class MainActivity : ComponentActivity() {
 private fun SpriteForgeApp(
     assetRepository: AssetRepository,
     aiRepository: CloudflareAssetAiRepository,
+    credentialsStore: CloudflareCredentialsStore,
     storageHelper: ImageStorageHelper
 ) {
     val context = LocalContext.current
@@ -143,7 +148,9 @@ private fun SpriteForgeApp(
 
     var currentTab by rememberSaveable { mutableStateOf(TopTab.STUDIO) }
     var selectedDetailAssetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showApiSettings by rememberSaveable { mutableStateOf(false) }
 
+    val credentialStatus by credentialsStore.status.collectAsStateWithLifecycle()
     val studioForm by studioViewModel.formState.collectAsStateWithLifecycle()
     val studioGenState by studioViewModel.generationState.collectAsStateWithLifecycle()
     val studioProjects by studioViewModel.projects.collectAsStateWithLifecycle()
@@ -281,7 +288,7 @@ private fun SpriteForgeApp(
                                 formState = studioForm,
                                 generationState = studioGenState,
                                 projects = studioProjects,
-                                isAiConfigured = studioViewModel.isAiConfigured,
+                                isAiConfigured = credentialStatus.isConfigured,
                                 onSelectProject = studioViewModel::selectProject,
                                 onCreateProject = studioViewModel::createQuickProject,
                                 onSelectAssetType = studioViewModel::selectAssetType,
@@ -314,7 +321,8 @@ private fun SpriteForgeApp(
                                         showMessage(err, true)
                                     }
                                 },
-                                onClearReference = studioViewModel::clearReferenceImage
+                                onClearReference = studioViewModel::clearReferenceImage,
+                                onOpenSettings = { showApiSettings = true }
                             )
 
                             TopTab.PROJECTS -> ProjectsScreen(
@@ -351,6 +359,31 @@ private fun SpriteForgeApp(
                     }
                 }
             }
+        }
+
+        if (showApiSettings) {
+            ApiSettingsDialog(
+                status = credentialStatus,
+                initialAccountId = credentialsStore.getLocalAccountId(),
+                initialToken = credentialsStore.getLocalToken(),
+                onSave = { accId, token ->
+                    val res = credentialsStore.saveCredentials(accId, token)
+                    res.onSuccess {
+                        showMessage("Credenciais salvas com segurança no aparelho.", false)
+                    }
+                    res
+                },
+                onClearLocal = {
+                    credentialsStore.clearLocalCredentials()
+                },
+                onTestConnection = { accId, token ->
+                    aiRepository.verifyConnection(
+                        accountIdOverride = accId,
+                        apiTokenOverride = token
+                    )
+                },
+                onDismiss = { showApiSettings = false }
+            )
         }
     }
 }

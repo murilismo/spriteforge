@@ -132,11 +132,15 @@ fun StudioTag(
 
 @Composable
 fun CredentialStatusBanner(
+    onConfigureClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val tertiary = MaterialTheme.colorScheme.tertiary
+    val tertiary = MaterialTheme.colorScheme.primary
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        onClick = onConfigureClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("credential_status_banner"),
         color = StudioTheme.extras.amberSoft,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, tertiary.copy(alpha = 0.45f))
@@ -161,7 +165,7 @@ fun CredentialStatusBanner(
                     color = tertiary
                 )
                 Text(
-                    text = "Adicione CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN no painel Secrets do AI Studio para ativar a geração com FLUX.2 Klein 4B (~380 sprites/dia grátis).",
+                    text = "Toque aqui para informar seu CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN direto no app e ativar o FLUX.2 Klein 4B (~380 sprites/dia grátis).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
                 )

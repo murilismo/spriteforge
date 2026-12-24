@@ -23,31 +23,70 @@ class CloudflareConfigException(message: String) : IOException(message)
 class CloudflareApiException(val statusCode: Int, message: String) : IOException(message)
 
 class CloudflareAiClient(
+    private val credentialsStore: CloudflareCredentialsStore? = null,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(65, TimeUnit.SECONDS)
         .writeTimeout(45, TimeUnit.SECONDS)
         .build()
 ) {
-    private val accountId: String
-        get() = BuildConfig.CLOUDFLARE_ACCOUNT_ID.trim()
-
-    private val apiToken: String
-        get() = BuildConfig.CLOUDFLARE_API_TOKEN.trim()
+    private fun resolvePair(): Pair<String, String> {
+        if (credentialsStore != null) {
+            return credentialsStore.resolveCredentials()
+        }
+        val acc = BuildConfig.CLOUDFLARE_ACCOUNT_ID.trim()
+        val tok = BuildConfig.CLOUDFLARE_API_TOKEN.trim()
+        val valid = acc.isNotBlank() && tok.isNotBlank() &&
+            !acc.startsWith("YOUR_") && !tok.startsWith("YOUR_")
+        return if (valid) acc to tok else "" to ""
+    }
 
     val isConfigured: Boolean
-        get() = accountId.isNotBlank() &&
-            apiToken.isNotBlank() &&
-            !accountId.startsWith("YOUR_") &&
-            !apiToken.startsWith("YOUR_")
+        get() {
+            val (accId, token) = resolvePair()
+            return accId.isNotBlank() && token.isNotBlank()
+        }
 
     private fun requireCredentials(): Pair<String, String> {
-        if (!isConfigured) {
+        val (accId, token) = resolvePair()
+        if (accId.isBlank() || token.isBlank()) {
             throw CloudflareConfigException(
-                "Configure CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN no painel Secrets do AI Studio para gerar assets."
+                "Abra Configurações (ícone de engrenagem) e informe seu CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN para gerar assets."
             )
         }
-        return accountId to apiToken
+        return accId to token
+    }
+
+    suspend fun verifyConnection(
+        accountIdOverride: String? = null,
+        apiTokenOverride: String? = null
+    ): Unit = withContext(Dispatchers.IO) {
+        val (resolvedAcc, resolvedTok) = resolvePair()
+        val accId = accountIdOverride?.trim().takeUnless { it.isNullOrBlank() } ?: resolvedAcc
+        val token = apiTokenOverride?.trim().takeUnless { it.isNullOrBlank() } ?: resolvedTok
+
+        if (accId.isBlank() || token.isBlank() || accId.startsWith("YOUR_") || token.startsWith("YOUR_")) {
+            throw CloudflareConfigException("Preencha o Account ID e o API Token antes de testar.")
+        }
+
+        val url = "https://api.cloudflare.com/client/v4/accounts/$accId/ai/models/search?per_page=1"
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Bearer $token")
+            .get()
+            .build()
+
+        httpClient.newCall(request).execute().use { response ->
+            val bodyString = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw mapHttpError(response.code, bodyString)
+            }
+            val json = runCatching { JSONObject(bodyString) }.getOrNull()
+                ?: throw CloudflareApiException(response.code, "Resposta inválida da API Cloudflare.")
+            if (!json.optBoolean("success", false)) {
+                throw CloudflareApiException(response.code, extractCloudflareError(bodyString))
+            }
+        }
     }
 
     suspend fun generateImageWithFlux2Klein(

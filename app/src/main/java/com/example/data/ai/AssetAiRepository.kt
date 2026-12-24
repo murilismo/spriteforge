@@ -19,6 +19,11 @@ data class GeneratedAssetResult(
 interface AssetAiRepository {
     val isConfigured: Boolean
 
+    suspend fun verifyConnection(
+        accountIdOverride: String? = null,
+        apiTokenOverride: String? = null
+    ): Result<Unit>
+
     suspend fun optimizeDescription(
         rawDescription: String,
         assetType: AssetType,
@@ -53,6 +58,27 @@ class CloudflareAssetAiRepository(
 
     override val isConfigured: Boolean
         get() = client.isConfigured
+
+    override suspend fun verifyConnection(
+        accountIdOverride: String?,
+        apiTokenOverride: String?
+    ): Result<Unit> {
+        return try {
+            withTimeout(15_000L) {
+                client.verifyConnection(
+                    accountIdOverride = accountIdOverride,
+                    apiTokenOverride = apiTokenOverride
+                )
+            }
+            Result.success(Unit)
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(Exception("Tempo esgotado ao validar a conexão com a Cloudflare."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     override suspend fun optimizeDescription(
         rawDescription: String,
